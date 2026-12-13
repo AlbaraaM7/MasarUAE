@@ -15,14 +15,12 @@ import {
   CheckCircle2, 
   BookOpen, 
   Award,
-  X
 } from "lucide-react";
 import SquishSwitch from "@/components/reactbits/SquishSwitch";
 import Aurora from "@/components/reactbits/Aurora";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useToast } from "@/components/ToastProvider";
-import { saveStudentProfile, getStudentProfile } from "@/lib/studentProfile";
-import { supabase } from "@/lib/supabase";
+import { authRequest, cacheAccount } from "@/lib/authClient";
 
 interface AuthCardProps {
   initialMode?: "login" | "signup";
@@ -35,7 +33,7 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
   const [isSignUp, setIsSignUp] = useState(initialMode === "signup");
 
   // Login form state
-  const [loginEmailOrPhone, setLoginEmailOrPhone] = useState("");
+  const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [loginSubmitting, setLoginSubmitting] = useState(false);
@@ -48,9 +46,6 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
   const [showSignupPassword, setShowSignupPassword] = useState(false);
   const [signupSubmitting, setSignupSubmitting] = useState(false);
 
-  const [recoveryOpen, setRecoveryOpen] = useState(false);
-  const [recoveryEmail, setRecoveryEmail] = useState("");
-
   const handleToggleMode = (signUp: boolean) => {
     setIsSignUp(signUp);
     if (typeof window !== "undefined") {
@@ -59,316 +54,37 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
     }
   };
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!loginEmailOrPhone) {
-      showToast({
-        title: "Missing Email or Username",
-        description: "Please enter your registered student email.",
-        fuseColor: "#f59e0b",
-        duration: 3000,
-      });
-      return;
-    }
-
-    setLoginSubmitting(true);
-    showToast({
-      title: "Authenticating",
-      description: "Verifying credentials with MasarUAE...",
-      fuseColor: "#10b981",
-      duration: 2500,
-    });
-
+  const submit = async (event: React.FormEvent, signup: boolean) => {
+    event.preventDefault();
+    const setSubmitting = signup ? setSignupSubmitting : setLoginSubmitting;
+    setSubmitting(true);
     try {
-      if (loginEmailOrPhone.includes("@") && loginPassword) {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email: loginEmailOrPhone.trim(),
-          password: loginPassword,
-        });
-
-        if (error) {
-          // If login fails, inform the user clearly
-          console.warn("Supabase Auth notice:", error.message);
-          let userMsg = error.message || "Invalid login credentials. Please verify your email and password.";
-          if (error.message.toLowerCase().includes("email not confirmed")) {
-            userMsg = "Your email has not been confirmed yet. Please verify your email or try logging in again.";
-          }
-          showToast({
-            title: "Authentication Notice",
-            description: userMsg,
-            fuseColor: "#ef4444",
-            duration: 4500,
-          });
-          setLoginSubmitting(false);
-          return;
-        }
-
-        if (data?.user) {
-          const meta = data.user.user_metadata || {};
-          let fName = meta.first_name || "";
-          let lName = meta.last_name || "";
-
-          if (!fName && meta.full_name) {
-            const parts = meta.full_name.trim().split(/\s+/);
-            fName = parts[0];
-            lName = parts.slice(1).join(" ");
-          }
-
-          // Try querying profiles table for full_name
-          try {
-            const { data: profileRow } = await supabase
-              .from("profiles")
-              .select("full_name")
-              .eq("id", data.user.id)
-              .maybeSingle();
-
-            if (profileRow?.full_name && !fName) {
-              const parts = profileRow.full_name.trim().split(/\s+/);
-              fName = parts[0];
-              lName = parts.slice(1).join(" ");
-            }
-          } catch (pErr) {
-            console.warn("Could not query profiles table:", pErr);
-          }
-
-          // Fallback parsing from email if no name found
-          if (!fName) {
-            const emailPrefix = (data.user.email || loginEmailOrPhone).split("@")[0] || "Student";
-            const namePart = emailPrefix.split(/[._-]/)[0];
-            fName = namePart.charAt(0).toUpperCase() + namePart.slice(1);
-          }
-
-          if (fName.includes(".")) {
-            fName = fName.split(".")[0];
-          }
-
-          const current = getStudentProfile();
-          saveStudentProfile({
-            ...current,
-            id: data.user.id,
-            firstName: fName || current.firstName,
-            lastName: lName || current.lastName,
-            email: data.user.email || loginEmailOrPhone,
-          });
-        }
-      } else {
-        const current = getStudentProfile();
-        let fName = current.firstName;
-        if (loginEmailOrPhone.includes("@")) {
-          const emailPrefix = loginEmailOrPhone.split("@")[0] || "Student";
-          const namePart = emailPrefix.split(/[._-]/)[0];
-          fName = namePart.charAt(0).toUpperCase() + namePart.slice(1);
-        }
-        if (fName && fName.includes(".")) {
-          fName = fName.split(".")[0];
-        }
-        saveStudentProfile({
-          ...current,
-          firstName: fName,
-          email: loginEmailOrPhone,
-        });
-      }
-
-      if (typeof window !== "undefined") {
-        localStorage.setItem("masar_is_logged_in", "true");
-        window.dispatchEvent(new Event("masar_auth_changed"));
-      }
-
-      const currentProfile = getStudentProfile();
+      const { profile } = await authRequest(
+        signup ? "/api/auth/signup" : "/api/auth/login", "POST",
+        signup
+          ? { email: signupEmail, password: signupPassword, firstName: signupFirstName, lastName: signupLastName }
+          : { email: loginEmail, password: loginPassword }
+      );
+      cacheAccount(profile);
       showToast({
-        title: "Welcome Back!",
-        description: `Signed in as ${currentProfile.firstName || "Student"}.`,
+        title: signup ? "Account created" : "Welcome back",
+        description: `Signed in as ${profile.firstName}.`,
         fuseColor: "#10b981",
         duration: 3500,
       });
-
-      const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
-      const redirect = params?.get("redirect") || "/dashboard";
-      router.push(redirect);
-    } catch (err: any) {
-      console.error("Auth error:", err);
+      const fallback = signup ? "/complete-profile" : "/dashboard";
+      const target = new URLSearchParams(window.location.search).get("redirect");
+      const destination = target?.startsWith("/") ? new URL(target, window.location.origin) : null;
+      router.push(destination?.origin === window.location.origin ? destination.href.slice(destination.origin.length) : fallback);
+    } catch (error) {
       showToast({
-        title: "Sign In Error",
-        description: err.message || "Failed to sign in. Please try again.",
+        title: signup ? "Sign-up failed" : "Sign-in failed",
+        description: error instanceof Error ? error.message : "Try again.",
         fuseColor: "#ef4444",
-        duration: 3500,
+        duration: 4500,
       });
     } finally {
-      setLoginSubmitting(false);
-    }
-  };
-
-  const handleSignUp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanFirstName = signupFirstName.trim();
-    const cleanLastName = signupLastName.trim();
-
-    if (!cleanFirstName) {
-      showToast({
-        title: "Missing First Name",
-        description: "Please enter your first name.",
-        fuseColor: "#f59e0b",
-        duration: 3000,
-      });
-      return;
-    }
-
-    if (!cleanLastName) {
-      showToast({
-        title: "Missing Last Name",
-        description: "Please enter your last name.",
-        fuseColor: "#f59e0b",
-        duration: 3000,
-      });
-      return;
-    }
-
-    if (!signupEmail) {
-      showToast({
-        title: "Missing Email",
-        description: "Please enter your student email.",
-        fuseColor: "#f59e0b",
-        duration: 3000,
-      });
-      return;
-    }
-
-    if (!signupPassword || signupPassword.length < 6) {
-      showToast({
-        title: "Weak Password",
-        description: "Password should be at least 6 characters.",
-        fuseColor: "#f59e0b",
-        duration: 3000,
-      });
-      return;
-    }
-
-    setSignupSubmitting(true);
-    showToast({
-      title: "Creating Student Account",
-      description: "Setting up your student account...",
-      fuseColor: "#10b981",
-      duration: 3000,
-    });
-
-    try {
-      const fullName = `${cleanFirstName} ${cleanLastName}`.trim();
-
-      const { data, error } = await supabase.auth.signUp({
-        email: signupEmail.trim(),
-        password: signupPassword,
-        options: {
-          data: {
-            first_name: cleanFirstName,
-            last_name: cleanLastName,
-            full_name: fullName,
-          },
-        },
-      });
-
-      if (error) {
-        console.warn("Supabase SignUp notice:", error.message);
-        let userMsg = error.message || "Could not complete account creation. Please try again.";
-        if (error.message.toLowerCase().includes("rate limit")) {
-          userMsg = "Email rate limit exceeded (Supabase free limit is 3-4 emails/hr). Please try logging in directly if you already registered.";
-        }
-        showToast({
-          title: "Sign Up Notice",
-          description: userMsg,
-          fuseColor: "#ef4444",
-          duration: 4500,
-        });
-        setSignupSubmitting(false);
-        return;
-      }
-
-      if (data?.user) {
-        try {
-          await supabase.from("profiles").upsert({
-            id: data.user.id,
-            full_name: fullName,
-            email: signupEmail.trim(),
-          });
-        } catch (dbErr) {
-          console.warn("Profile table sync notice (non-fatal):", dbErr);
-        }
-      }
-
-      const current = getStudentProfile();
-      saveStudentProfile({
-        ...current,
-        id: data?.user?.id || current.id,
-        firstName: cleanFirstName,
-        lastName: cleanLastName,
-        email: signupEmail.trim(),
-      });
-
-      if (typeof window !== "undefined") {
-        localStorage.setItem("masar_is_logged_in", "true");
-        window.dispatchEvent(new Event("masar_auth_changed"));
-      }
-
-      showToast({
-        title: "Account Created!",
-        description: `Welcome to Masar UAE, ${cleanFirstName}!`,
-        fuseColor: "#10b981",
-        duration: 3500,
-      });
-
-      const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
-      const redirect = params?.get("redirect") || "/complete-profile";
-      router.push(redirect);
-    } catch (err: any) {
-      console.error("SignUp error:", err);
-      showToast({
-        title: "Account Error",
-        description: err.message || "Could not complete registration.",
-        fuseColor: "#ef4444",
-        duration: 3500,
-      });
-    } finally {
-      setSignupSubmitting(false);
-    }
-  };
-
-  const handlePasswordRecovery = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!recoveryEmail) return;
-    try {
-      const { error } = await supabase.auth.resetPasswordForEmail(recoveryEmail.trim(), {
-        redirectTo: typeof window !== "undefined" ? `${window.location.origin}/login` : undefined,
-      });
-
-      if (error) {
-        console.warn("Reset password error:", error.message);
-        let userMsg = error.message;
-        if (error.message.toLowerCase().includes("rate limit")) {
-          userMsg = "Email rate limit exceeded by Supabase. Please wait a few minutes before requesting another reset email.";
-        }
-        showToast({
-          title: "Password Recovery",
-          description: userMsg,
-          fuseColor: "#ef4444",
-          duration: 5000,
-        });
-        return;
-      }
-
-      setRecoveryOpen(false);
-      showToast({
-        title: "Password Reset Link Sent",
-        description: `Check your inbox at ${recoveryEmail} for instructions.`,
-        fuseColor: "#10b981",
-        duration: 4000,
-      });
-      setRecoveryEmail("");
-    } catch (err: any) {
-      showToast({
-        title: "Recovery Notice",
-        description: err.message || "Failed to send reset instructions.",
-        fuseColor: "#ef4444",
-        duration: 3500,
-      });
+      setSubmitting(false);
     }
   };
 
@@ -618,7 +334,7 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
                   </p>
                 </div>
 
-                <form onSubmit={handleSignUp} className="space-y-4">
+                <form onSubmit={event => submit(event, true)} className="space-y-4">
                   {/* First Name & Last Name */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
@@ -688,7 +404,7 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
                       </button>
                     </div>
                     <p className="mt-1 text-[11px] text-zinc-400 leading-normal">
-                      At least 6 characters.
+                      At least 8 characters.
                     </p>
                   </div>
 
@@ -747,11 +463,11 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
                     Hello ! <br className="hidden sm:inline" /> Welcome Back
                   </h3>
                   <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-                    Enter your student email or username to log in.
+                    Enter your email and password to log in.
                   </p>
                 </div>
 
-                <form onSubmit={handleLogin} className="space-y-4">
+                <form onSubmit={event => submit(event, false)} className="space-y-4">
                   {/* Email */}
                   <div>
                     <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1.5">
@@ -761,8 +477,8 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
                       type="email"
                       required
                       placeholder="student@school.ae"
-                      value={loginEmailOrPhone}
-                      onChange={(e) => setLoginEmailOrPhone(e.target.value)}
+                      value={loginEmail}
+                      onChange={(e) => setLoginEmail(e.target.value)}
                       className="w-full rounded-2xl bg-zinc-50 dark:bg-zinc-900/80 border border-zinc-200/80 dark:border-white/10 px-4 py-3 text-xs sm:text-sm text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-hidden focus:border-blue-600 dark:focus:border-emerald-400 transition-colors"
                     />
                   </div>
@@ -773,13 +489,7 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
                       <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300">
                         Password
                       </label>
-                      <button
-                        type="button"
-                        onClick={() => setRecoveryOpen(true)}
-                        className="text-xs font-semibold text-blue-600 dark:text-emerald-400 hover:underline transition-colors cursor-pointer"
-                      >
-                        Recover Password ?
-                      </button>
+
                     </div>
                     <div className="relative">
                       <input
@@ -839,58 +549,6 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
         </motion.div>
 
       </div>
-
-      {/* Password Recovery Modal */}
-      {recoveryOpen && (
-        <div 
-          onClick={() => setRecoveryOpen(false)}
-          className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto animate-in fade-in duration-200"
-        >
-          <div 
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-white/10 rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4 animate-in zoom-in-95 duration-200"
-          >
-            <div className="flex items-center justify-between">
-              <h4 className="text-base font-bold text-zinc-900 dark:text-white">Recover Password</h4>
-              <button
-                type="button"
-                onClick={() => setRecoveryOpen(false)}
-                className="p-1 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-white transition-colors cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Enter your registered UAE student email address, and we will send you a password reset link.
-            </p>
-            <form onSubmit={handlePasswordRecovery} className="space-y-4">
-              <input
-                type="email"
-                required
-                placeholder="student@school.ae"
-                value={recoveryEmail}
-                onChange={(e) => setRecoveryEmail(e.target.value)}
-                className="w-full rounded-xl bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-white/10 px-3.5 py-2.5 text-xs text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-hidden focus:border-blue-600"
-              />
-              <div className="flex items-center justify-end space-x-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setRecoveryOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 shadow-md transition-colors cursor-pointer"
-                >
-                  Send Reset Link
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
     </div>
   );

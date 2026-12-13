@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { PAST_QUESTIONS } from "@/data/pastQuestions";
 import { GradeRequestSchema } from "@/lib/validations";
-import { supabase } from "@/lib/supabase";
+import { db } from "@/lib/db";
+import { currentProfile } from "@/lib/auth";
 
 export async function POST(req: Request) {
   try {
@@ -98,24 +99,21 @@ export async function POST(req: Request) {
       examinerNote: matchedQ?.markScheme.rubricDescription || "Ensure your answers explicitly use board-approved command words and terminology."
     };
 
-    // Asynchronously log practice session to Supabase database
     try {
-      await supabase.from("exam_sessions").insert({
-        user_id: userId || null,
-        curriculum,
-        subject,
-        question_id: questionId || null,
-        question_text: questionText,
-        student_answer: studentAnswer || `[Solution Uploaded: ${attachmentName}]`,
-        awarded_marks: awardedMarks,
-        max_marks: targetMarks,
-        percentage,
-        grade_label: gradeLabel,
-        feedback: feedbackPayload,
-        model_answer: matchedQ?.modelAnswer || null,
-      });
-    } catch (dbErr) {
-      console.warn("Supabase log notice (non-fatal):", dbErr);
+      const profile = await currentProfile();
+      if (profile) {
+        await db().query(
+          `INSERT INTO exam_sessions
+           (user_id, curriculum, subject, question_id, question_text, student_answer,
+            awarded_marks, max_marks, percentage, grade_label, feedback, model_answer)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+          [profile.id, curriculum, subject, questionId || null, questionText,
+            studentAnswer || `[Solution Uploaded: ${attachmentName}]`, awardedMarks,
+            targetMarks, percentage, gradeLabel, feedbackPayload, matchedQ?.modelAnswer || null]
+        );
+      }
+    } catch (cause) {
+      console.warn("Could not save practice session", cause);
     }
 
     return NextResponse.json({

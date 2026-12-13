@@ -9,8 +9,8 @@ import {
   CheckCircle2, 
   ShieldCheck
 } from "lucide-react";
-import { getStudentProfile, saveStudentProfile, StudentProfile } from "@/lib/studentProfile";
-import { supabase } from "@/lib/supabase";
+import { getStudentProfile, StudentProfile } from "@/lib/studentProfile";
+import { loadAccount, updateAccount } from "@/lib/authClient";
 import { useToast } from "@/components/ToastProvider";
 import TechText from "@/components/reactbits/TechText";
 import GlideSelect, { GlideSelectOption } from "@/components/reactbits/GlideSelect";
@@ -51,33 +51,35 @@ export default function CompleteProfilePage() {
   const [gpa, setGpa] = useState("3.8");
   const [location, setLocation] = useState("Dubai");
   const [targetMajor, setTargetMajor] = useState("Computer Science");
+  const [loaded, setLoaded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    const current = getStudentProfile();
-    setProfile(current);
-    setFirstName(current.firstName || "");
-    setLastName(current.lastName || "");
-    setEmail(current.email || "");
-    setPhone(current.phone && current.phone !== "+971 50 123 4567" ? current.phone : "+971 50 ");
-    if (current.dob) setDob(current.dob);
-    setSchool(current.school && current.school !== "Dubai College" ? current.school : "");
-    if (current.curriculum) setCurriculum(current.curriculum);
-    if (current.grades && !current.grades.includes("A*AA")) setGrades(current.grades);
-    if (current.gpa) setGpa(current.gpa);
-    if (current.location) setLocation(current.location);
-    if (current.targetMajor) setTargetMajor(current.targetMajor);
-
-    // Also check current Supabase user session
-    supabase.auth.getUser().then(({ data }) => {
-      if (data?.user) {
-        const meta = data.user.user_metadata || {};
-        if (meta.first_name && !current.firstName) setFirstName(meta.first_name);
-        if (meta.last_name && !current.lastName) setLastName(meta.last_name);
-        if (data.user.email && !current.email) setEmail(data.user.email);
+    let active = true;
+    loadAccount().then(account => {
+      if (!active) return;
+      if (!account) {
+        router.replace("/login?redirect=/complete-profile");
+        return;
       }
+      setProfile(account);
+      setFirstName(account.firstName);
+      setLastName(account.lastName);
+      setEmail(account.email);
+      setPhone(account.phone || "");
+      setDob(account.dob);
+      setSchool(account.school || "");
+      setCurriculum(account.curriculum || CURRICULUM_OPTIONS[0].value);
+      setGrades(account.grades);
+      setGpa(account.gpa);
+      setLocation(account.location || "Dubai");
+      setTargetMajor(account.targetMajor || "");
+      setLoaded(true);
+    }).catch(() => {
+      if (active) showToast({ title: "Could not load account", description: "Refresh and try again.", fuseColor: "#ef4444", duration: 4000 });
     });
-  }, []);
+    return () => { active = false; };
+  }, [router, showToast]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,30 +116,7 @@ export default function CompleteProfilePage() {
         targetMajor: cleanMajor,
       };
 
-      // Save locally
-      saveStudentProfile(updatedProfile);
-
-      // Sync with Supabase profiles table
-      try {
-        const { data: userData } = await supabase.auth.getUser();
-        if (userData?.user) {
-          await supabase.from("profiles").upsert({
-            id: userData.user.id,
-            first_name: cleanFirstName,
-            last_name: cleanLastName,
-            full_name: `${cleanFirstName} ${cleanLastName}`.trim(),
-            email: email || userData.user.email,
-            phone: cleanPhone,
-            school: cleanSchool,
-            curriculum,
-            grade_level: cleanGrades,
-            location: `${location}, UAE`,
-            target_major: cleanMajor,
-          });
-        }
-      } catch (dbErr) {
-        console.warn("Could not sync profile to database (non-fatal):", dbErr);
-      }
+      await updateAccount(updatedProfile);
 
       showToast({
         title: "Profile Completed!",
@@ -152,11 +131,10 @@ export default function CompleteProfilePage() {
       console.error("Profile save error:", err);
       showToast({
         title: "Notice",
-        description: "Profile updated locally. Redirecting to dashboard...",
+        description: "Could not save your profile. Please try again.",
         fuseColor: "#f59e0b",
         duration: 2500,
       });
-      router.push("/dashboard");
     } finally {
       setSubmitting(false);
     }
@@ -257,7 +235,7 @@ export default function CompleteProfilePage() {
                 type="email"
                 required
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                readOnly
                 placeholder="e.g. mohammed.salem@gmail.com"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-[#424242] bg-slate-50 dark:bg-[#1f1f1f] focus:bg-white dark:focus:bg-[#1f1f1f] focus:border-[#0D7377] dark:focus:border-[#14FFEC] focus:ring-2 focus:ring-[#14FFEC]/20 text-xs font-medium text-slate-900 dark:text-white outline-none transition-all"
               />
@@ -398,7 +376,7 @@ export default function CompleteProfilePage() {
             <div className="pt-4 space-y-3">
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || !loaded}
                 className="w-full flex items-center justify-center space-x-2 py-3.5 px-6 rounded-2xl text-xs sm:text-sm font-black text-white bg-blue-600 hover:bg-blue-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-zinc-950 shadow-lg shadow-blue-600/20 dark:shadow-emerald-500/20 hover:scale-[1.01] active:scale-98 transition-all cursor-pointer disabled:opacity-50"
               >
                 <span>{submitting ? "Saving Profile..." : "Complete Profile & Launch Dashboard"}</span>

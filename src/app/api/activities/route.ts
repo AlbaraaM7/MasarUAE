@@ -1,84 +1,42 @@
 import { NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase";
+import { currentProfile, sameOrigin } from "@/lib/auth";
+import { db } from "@/lib/db";
 import { ActivitySchema } from "@/lib/validations";
 
-// GET /api/activities - Retrieve all activities and calculate total volunteer hours
-export async function GET(req: Request) {
+export async function GET() {
   try {
-    const { searchParams } = new URL(req.url);
-    const userId = searchParams.get("userId");
-
-    let query = supabase
-      .from("student_activities")
-      .select("*")
-      .order("created_at", { ascending: false });
-
-    if (userId) {
-      query = query.eq("user_id", userId);
-    }
-
-    const { data, error } = await query;
-
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
-    const activities = data || [];
+    const profile = await currentProfile();
+    if (!profile) return NextResponse.json({ error: "Sign in to view activities." }, { status: 401 });
+    const { rows: activities } = await db().query(
+      "SELECT * FROM student_activities WHERE user_id = $1 ORDER BY created_at DESC", [profile.id]
+    );
     const totalVolunteerHours = activities
-      .filter((a) => a.category === "volunteering")
-      .reduce((sum, a) => sum + (Number(a.hours) || 0), 0);
-
-    return NextResponse.json({
-      success: true,
-      totalVolunteerHours,
-      count: activities.length,
-      activities,
-    });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message || "Failed to fetch activities" }, { status: 500 });
+      .filter(activity => activity.category === "volunteering")
+      .reduce((sum, activity) => sum + (Number(activity.hours) || 0), 0);
+    return NextResponse.json({ success: true, totalVolunteerHours, count: activities.length, activities });
+  } catch (cause) {
+    console.error("Activity lookup failed", cause);
+    return NextResponse.json({ error: "Failed to fetch activities." }, { status: 500 });
   }
 }
 
-// POST /api/activities - Create a new activity entry
-export async function POST(req: Request) {
+export async function POST(request: Request) {
+  if (!sameOrigin(request)) return NextResponse.json({ error: "Request origin is not allowed." }, { status: 403 });
   try {
-    const body = await req.json();
-    const parseResult = ActivitySchema.safeParse(body);
-
-    if (!parseResult.success) {
-      return NextResponse.json(
-        { error: "Validation failed", details: parseResult.error.format() },
-        { status: 400 }
-      );
-    }
-
-    const { userId, category, organization, role, hours, description, verified, dateCompleted } =
-      parseResult.data;
-
-    const { data, error } = await supabase
-      .from("student_activities")
-      .insert({
-        user_id: userId || null,
-        category,
-        organization,
-        role,
-        hours,
-        description,
-        verified,
-        date_completed: dateCompleted || new Date().toISOString().split("T")[0],
-      })
-      .select()
-      .single();
-
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
-    return NextResponse.json({
-      success: true,
-      activity: data,
-    }, { status: 201 });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message || "Failed to save activity" }, { status: 500 });
+    const profile = await currentProfile();
+    if (!profile) return NextResponse.json({ error: "Sign in to save activities." }, { status: 401 });
+    const result = ActivitySchema.safeParse(await request.json().catch(() => null));
+    if (!result.success) return NextResponse.json({ error: "Check activity fields." }, { status: 400 });
+    const { category, organization, role, hours, description, dateCompleted } = result.data;
+    const { rows: [activity] } = await db().query(
+      `INSERT INTO student_activities
+       (user_id, category, organization, role, hours, description, date_completed)
+       VALUES ($1,$2,$3,$4,$5,$6,COALESCE($7::date,CURRENT_DATE)) RETURNING *`,
+      [profile.id, category, organization, role, hours, description, dateCompleted || null]
+    );
+    return NextResponse.json({ success: true, activity }, { status: 201 });
+  } catch (cause) {
+    console.error("Activity insert failed", cause);
+    return NextResponse.json({ error: "Failed to save activity." }, { status: 500 });
   }
 }

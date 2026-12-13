@@ -30,22 +30,13 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { getStudentProfile, StudentProfile } from "@/lib/studentProfile";
 import { UpdateProfileModal } from "@/components/UpdateProfileModal";
 import TechText from "@/components/reactbits/TechText";
-import { supabase } from "@/lib/supabase";
+import { authRequest, loadAccount } from "@/lib/authClient";
+import { useToast } from "@/components/ToastProvider";
 
 export function Navbar() {
   const pathname = usePathname();
 
-  // Hide entire navbar on authentication screens (standalone login / signup pages)
-  if (
-    pathname === "/login" ||
-    pathname === "/signup" ||
-    pathname === "/signin" ||
-    pathname === "/register" ||
-    pathname === "/complete-profile"
-  ) {
-    return null;
-  }
-
+  const { showToast } = useToast();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [updateProfileOpen, setUpdateProfileOpen] = useState(false);
   const [profile, setProfile] = useState<StudentProfile>(getStudentProfile());
@@ -58,18 +49,20 @@ export function Navbar() {
   const targetPillWidth = useMotionValue(1200);
 
   useEffect(() => {
+    let active = true;
     const checkAuth = () => {
-      if (typeof window === "undefined") return;
-      const isAuthStorage = localStorage.getItem("masar_is_logged_in") === "true";
-      // User is on inner pages (dashboard, coach, cv-builder, universities, muadala, pricing) or has logged in
-      const auth = pathname !== "/" || isAuthStorage;
-      setIsLoggedIn(auth);
+      loadAccount().then(account => {
+        if (!active) return;
+        setIsLoggedIn(Boolean(account));
+        if (account) setProfile(account);
+      }).catch(() => { if (active) setIsLoggedIn(false); });
     };
 
     checkAuth();
     window.addEventListener("masar_auth_changed", checkAuth);
     window.addEventListener("storage", checkAuth);
     return () => {
+      active = false;
       window.removeEventListener("masar_auth_changed", checkAuth);
       window.removeEventListener("storage", checkAuth);
     };
@@ -77,14 +70,11 @@ export function Navbar() {
 
   const handleLogout = async () => {
     try {
-      await supabase.auth.signOut();
-    } catch (e) {
-      console.warn("Sign out notice:", e);
-    }
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("masar_is_logged_in");
-      window.dispatchEvent(new Event("masar_auth_changed"));
+      await authRequest("/api/auth/logout", "POST");
+      localStorage.removeItem("masar_student_profile");
       window.location.href = "/";
+    } catch {
+      showToast({ title: "Could not sign out", description: "Try again.", fuseColor: "#ef4444", duration: 4000 });
     }
   };
 
@@ -174,6 +164,17 @@ export function Navbar() {
   const contentScale = useTransform(progress, [0, 1], [1, 0.98]);
 
   const isLanding = pathname === "/";
+
+  // Hide entire navbar on authentication screens (standalone login / signup pages)
+  if (
+    pathname === "/login" ||
+    pathname === "/signup" ||
+    pathname === "/signin" ||
+    pathname === "/register" ||
+    pathname === "/complete-profile"
+  ) {
+    return null;
+  }
 
   return (
     <>

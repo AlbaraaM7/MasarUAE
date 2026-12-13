@@ -25,7 +25,7 @@ Masar UAE is an educational co-pilot and admissions platform for students in the
 - **Language**: TypeScript 5.7+
 - **Styling**: Tailwind CSS 3.4.17 with PostCSS and dark/light mode
 - **UI & Animations**: Lucide React, Motion (`motion/react`), Canvas Confetti, custom ReactBits primitives
-- **Database & Auth**: Supabase PostgreSQL with Row Level Security (RLS)
+- **Database & Auth**: PostgreSQL with server-side session and ownership checks
 - **Analytics**: Vercel Analytics (`@vercel/analytics`)
 
 ---
@@ -42,7 +42,7 @@ npm install
 # 3. Create local environment configuration
 cp .env.example .env.local
 
-# 4. Fill in local variables in .env.local (Supabase URL & Anon Key)
+# 4. Fill in local variables in .env.local (DATABASE_URL)
 # 5. Start development server
 npm run dev
 ```
@@ -61,27 +61,21 @@ Node.js Version: `20.x` or `22.x`
 ## 6. Environment Variables Checklist
 The buyer will provision the following variables:
 - `NEXT_PUBLIC_SITE_URL`: Primary custom domain (e.g. `https://masaruae.com`).
-- `NEXT_PUBLIC_SUPABASE_URL`: Acquirer's Supabase project URL.
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY`: Acquirer's Supabase anonymous public key.
+- `DATABASE_URL`: Server-only PostgreSQL connection URL.
 - `GEMINI_API_KEY`: *(Optional)* Google AI key for dynamic model-based grading.
 - `OPENAI_API_KEY`: *(Optional)* OpenAI fallback key.
 
 ---
 
-## 7. Authentication Architecture
-- Powered by Supabase Auth.
-- Supports email/password registration, login, session persistence, and password reset.
-- Client state reacts to `supabase.auth.onAuthStateChange`.
-- User profiles are created in `public.profiles` keyed by `auth.users(id)`.
+## 7. Authentication architecture
 
----
+Email/password sign-up and login use bcrypt password hashes and server-managed
+sessions stored in PostgreSQL. See [database setup](DATABASE.md).
 
-## 8. Database Handover & Migration
-1. The database schema and policies are fully self-contained in `supabase/schema.sql` and `supabase/migrations/`.
-2. The buyer can recreate the exact database on a fresh Supabase project in under 60 seconds by running `supabase/schema.sql` in the Supabase SQL editor.
-3. Alternatively, transfer the Supabase project organization via Supabase dashboard (**Organization Settings -> Members -> Transfer Organization**).
+## 8. Database handover
 
----
+Apply `db/schema.sql` to a blank PostgreSQL database. Agree on any data transfer
+separately and test the buyer's deployment before handing over production.
 
 ## 9. AI Engine & Grading Providers
 - Route: `src/app/api/grade/route.ts`
@@ -119,8 +113,8 @@ If a custom domain (e.g., `masaruae.com`) is transferred:
 ## 14. Buyer Transfer Checklist
 - [ ] Receive GitHub repository transfer into buyer's GitHub organization.
 - [ ] Connect repository to buyer's Vercel account.
-- [ ] Provision or transfer Supabase database project.
-- [ ] Run `supabase/schema.sql` to verify tables and RLS policies.
+- [ ] Provision or transfer PostgreSQL database.
+- [ ] Apply `db/schema.sql` and verify sign-in and data isolation.
 - [ ] Configure environment variables in Vercel.
 - [ ] Run production build and verify all 20 routes pass cleanly.
 - [ ] Point custom domain DNS records to Vercel.

@@ -1,65 +1,40 @@
 import { NextResponse } from "next/server";
+import type Stripe from "stripe";
 import { stripe } from "@/lib/stripe";
-import { supabase } from "@/lib/supabase";
+import { db } from "@/lib/db";
 
-export async function POST(req: Request) {
-  const payload = await req.text();
-  const sig = req.headers.get("stripe-signature");
+export async function POST(request: Request) {
+  const secret = process.env.STRIPE_WEBHOOK_SECRET;
+  const signature = request.headers.get("stripe-signature");
+  if (!secret || !signature) return NextResponse.json({ error: "Webhook verification required." }, { status: 400 });
 
-  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
-
-  let event: any;
-
+  let event: Stripe.Event;
   try {
-    if (webhookSecret && sig) {
-      event = stripe.webhooks.constructEvent(payload, sig, webhookSecret);
-    } else {
-      // In dev or test environments without signature checking
-      event = JSON.parse(payload);
-    }
-  } catch (err: any) {
-    return NextResponse.json({ error: `Webhook signature error: ${err.message}` }, { status: 400 });
+    event = stripe.webhooks.constructEvent(await request.text(), signature, secret);
+  } catch {
+    return NextResponse.json({ error: "Invalid webhook signature." }, { status: 400 });
   }
 
-  // Handle relevant subscription events
-  switch (event.type) {
-    case "checkout.session.completed": {
+  try {
+    if (event.type === "checkout.session.completed") {
       const session = event.data.object;
-      const customerEmail = session.customer_email || session.customer_details?.email;
-      const subscriptionId = session.subscription;
-
-      // Update subscription in Supabase
-      if (customerEmail) {
-        const { data: profile } = await supabase
-          .from("profiles")
-          .select("id")
-          .eq("email", customerEmail)
-          .single();
-
-        if (profile) {
-          await supabase.from("subscriptions").insert({
-            user_id: profile.id,
-            stripe_customer_id: session.customer,
-            stripe_subscription_id: subscriptionId,
-            plan_tier: "pro_monthly",
-            status: "active",
-          });
-        }
+      const email = session.customer_email || session.customer_details?.email;
+      if (email && typeof session.subscription === "string" && typeof session.customer === "string") {
+        await db().query(
+          `INSERT INTO subscriptions (user_id, stripe_customer_id, stripe_subscription_id, plan_tier, status)
+           SELECT id, $2, $3, 'pro_monthly', 'active' FROM profiles WHERE email = lower($1)
+           ON CONFLICT (stripe_subscription_id) DO NOTHING`,
+          [email, session.customer, session.subscription]
+        );
       }
-      break;
     }
-
-    case "customer.subscription.deleted": {
-      const subscription = event.data.object;
-      await supabase
-        .from("subscriptions")
-        .update({ status: "canceled" })
-        .eq("stripe_subscription_id", subscription.id);
-      break;
+    if (event.type === "customer.subscription.deleted") {
+      await db().query("UPDATE subscriptions SET status = 'canceled' WHERE stripe_subscription_id = $1",
+        [event.data.object.id]);
     }
-
-    default:
-      console.log(`Unhandled stripe event type: ${event.type}`);
+  } catch (cause) {
+    console.error("Stripe event processing failed", cause);
+    return NextResponse.json({ error: "Could not process event." }, { status: 500 });
   }
 
   return NextResponse.json({ received: true });

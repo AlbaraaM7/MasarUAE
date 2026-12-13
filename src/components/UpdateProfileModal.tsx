@@ -8,10 +8,9 @@ import {
 } from "lucide-react";
 import { 
   StudentProfile, 
-  getStudentProfile, 
-  saveStudentProfile 
+  getStudentProfile
 } from "@/lib/studentProfile";
-import { supabase } from "@/lib/supabase";
+import { updateAccount } from "@/lib/authClient";
 import GlideSelect, { GlideSelectOption } from "@/components/reactbits/GlideSelect";
 
 export const EMIRATE_OPTIONS: GlideSelectOption[] = [
@@ -48,49 +47,33 @@ export function UpdateProfileModal({
   const [formData, setFormData] = useState<StudentProfile>(getStudentProfile());
   const [isSaved, setIsSaved] = useState<boolean>(false);
 
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
   useEffect(() => {
     if (isOpen) {
       setFormData(getStudentProfile());
       setIsSaved(false);
+      setError("");
     }
   }, [isOpen]);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    saveStudentProfile(formData);
-
-    // Sync to Supabase in background
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
     try {
-      supabase.auth.getUser().then(({ data }) => {
-        if (data?.user) {
-          supabase.from("profiles").upsert({
-            id: data.user.id,
-            first_name: formData.firstName,
-            last_name: formData.lastName,
-            full_name: `${formData.firstName} ${formData.lastName}`.trim(),
-            email: formData.email || data.user.email,
-            phone: formData.phone,
-            school: formData.school,
-            curriculum: formData.curriculum,
-            grade_level: formData.grades,
-            location: `${formData.location}, UAE`,
-            target_major: formData.targetMajor,
-          });
-        }
-      });
-    } catch (e) {
-      console.warn("Could not sync profile to database:", e);
+      const updated = await updateAccount(formData);
+      setIsSaved(true);
+      onProfileUpdated?.(updated);
+      setTimeout(onClose, 800);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save your profile.");
+    } finally {
+      setSaving(false);
     }
-
-    setIsSaved(true);
-    if (onProfileUpdated) {
-      onProfileUpdated(formData);
-    }
-    setTimeout(() => {
-      onClose();
-    }, 800);
   };
 
   return (
@@ -168,7 +151,7 @@ export function UpdateProfileModal({
               type="email"
               required
               value={formData.email}
-              onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+              readOnly
               placeholder="e.g. student@school.ae"
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-[#424242] bg-slate-50 dark:bg-[#1f1f1f] focus:bg-white dark:focus:bg-[#1f1f1f] focus:border-[#0D7377] dark:focus:border-[#14FFEC] focus:ring-2 focus:ring-[#14FFEC]/20 text-xs font-medium text-slate-900 dark:text-white outline-none transition-all"
             />
@@ -315,8 +298,7 @@ export function UpdateProfileModal({
               Cancel
             </button>
             <button
-              type="submit"
-              disabled={isSaved}
+              type="submit" disabled={saving || isSaved}
               className="inline-flex items-center space-x-1.5 px-5 py-2.5 rounded-xl bg-[#00FFDD] hover:bg-[#14FFEC] text-slate-950 text-xs font-extrabold shadow-sm hover:scale-105 active:scale-95 transition-all cursor-pointer disabled:opacity-75"
             >
               {isSaved ? (
@@ -329,6 +311,7 @@ export function UpdateProfileModal({
               )}
             </button>
           </div>
+          {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
         </form>
       </div>
     </div>

@@ -1,5 +1,7 @@
 "use client";
 
+import { loadAccount } from "@/lib/authClient";
+
 import Link from "next/link";
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
@@ -243,15 +245,17 @@ export default function Home() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
 
   useEffect(() => {
+    let active = true;
     const checkAuth = () => {
-      if (typeof window !== "undefined") {
-        setIsLoggedIn(localStorage.getItem("masar_is_logged_in") === "true");
-      }
+      loadAccount().then(account => {
+        if (active) setIsLoggedIn(Boolean(account));
+      }).catch(() => { if (active) setIsLoggedIn(false); });
     };
     checkAuth();
     window.addEventListener("masar_auth_changed", checkAuth);
     window.addEventListener("storage", checkAuth);
     return () => {
+      active = false;
       window.removeEventListener("masar_auth_changed", checkAuth);
       window.removeEventListener("storage", checkAuth);
     };

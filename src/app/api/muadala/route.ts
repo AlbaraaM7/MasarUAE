@@ -1,77 +1,43 @@
 import { NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase";
+import { currentProfile, sameOrigin } from "@/lib/auth";
+import { db } from "@/lib/db";
 import { MuadalaProgressSchema } from "@/lib/validations";
 
-export async function GET(req: Request) {
+export async function GET(request: Request) {
   try {
-    const { searchParams } = new URL(req.url);
-    const curriculum = searchParams.get("curriculum") || "british";
-    const userId = searchParams.get("userId");
-
-    let query = supabase
-      .from("muadala_progress")
-      .select("*")
-      .eq("curriculum", curriculum);
-
-    if (userId) {
-      query = query.eq("user_id", userId);
-    }
-
-    const { data, error } = await query;
-
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
-    return NextResponse.json({
-      success: true,
-      curriculum,
-      progress: data || [],
-    });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message || "Failed to fetch progress" }, { status: 500 });
+    const profile = await currentProfile();
+    if (!profile) return NextResponse.json({ error: "Sign in to view progress." }, { status: 401 });
+    const curriculum = new URL(request.url).searchParams.get("curriculum") || "british";
+    const { rows: progress } = await db().query(
+      "SELECT * FROM muadala_progress WHERE user_id = $1 AND curriculum = $2 ORDER BY step_number",
+      [profile.id, curriculum]
+    );
+    return NextResponse.json({ success: true, curriculum, progress });
+  } catch (cause) {
+    console.error("Progress lookup failed", cause);
+    return NextResponse.json({ error: "Failed to fetch progress." }, { status: 500 });
   }
 }
 
-export async function POST(req: Request) {
+export async function POST(request: Request) {
+  if (!sameOrigin(request)) return NextResponse.json({ error: "Request origin is not allowed." }, { status: 403 });
   try {
-    const body = await req.json();
-    const parseResult = MuadalaProgressSchema.safeParse(body);
-
-    if (!parseResult.success) {
-      return NextResponse.json(
-        { error: "Validation failed", details: parseResult.error.format() },
-        { status: 400 }
-      );
-    }
-
-    const { userId, curriculum, stepNumber, isCompleted, notes } = parseResult.data;
-
-    const { data, error } = await supabase
-      .from("muadala_progress")
-      .upsert(
-        {
-          user_id: userId || null,
-          curriculum,
-          step_number: stepNumber,
-          is_completed: isCompleted,
-          completed_at: isCompleted ? new Date().toISOString() : null,
-          notes: notes || null,
-        },
-        { onConflict: "user_id,curriculum,step_number" }
-      )
-      .select()
-      .single();
-
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
-    return NextResponse.json({
-      success: true,
-      progress: data,
-    });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message || "Failed to save progress" }, { status: 500 });
+    const profile = await currentProfile();
+    if (!profile) return NextResponse.json({ error: "Sign in to save progress." }, { status: 401 });
+    const result = MuadalaProgressSchema.safeParse(await request.json().catch(() => null));
+    if (!result.success) return NextResponse.json({ error: "Check progress fields." }, { status: 400 });
+    const { curriculum, stepNumber, isCompleted, notes } = result.data;
+    const { rows: [progress] } = await db().query(
+      `INSERT INTO muadala_progress (user_id, curriculum, step_number, is_completed, completed_at, notes)
+       VALUES ($1,$2,$3,$4,CASE WHEN $4 THEN now() END,$5)
+       ON CONFLICT (user_id, curriculum, step_number) DO UPDATE SET
+         is_completed = excluded.is_completed, completed_at = excluded.completed_at, notes = excluded.notes
+       RETURNING *`,
+      [profile.id, curriculum, stepNumber, isCompleted, notes || null]
+    );
+    return NextResponse.json({ success: true, progress });
+  } catch (cause) {
+    console.error("Progress update failed", cause);
+    return NextResponse.json({ error: "Failed to save progress." }, { status: 500 });
   }
 }
