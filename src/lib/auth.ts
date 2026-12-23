@@ -26,17 +26,18 @@ export async function currentProfile() {
   return account ? publicProfile(account) : null;
 }
 
-export async function startSession(userId: string) {
+export async function startSession(userId: string, maxAge = 7 * 24 * 60 * 60) {
   const jar = await cookies();
   const previous = jar.get(COOKIE)?.value;
   const token = randomBytes(32).toString("hex");
   await db().query(
     `WITH removed AS (DELETE FROM login_sessions WHERE token_hash = $2 OR expires_at <= now())
-     INSERT INTO login_sessions (token_hash, user_id) VALUES ($1, $3)`,
-    [digest(token), previous ? digest(previous) : "", userId]
+     INSERT INTO login_sessions (token_hash, user_id, expires_at)
+     VALUES ($1, $3, now() + $4 * interval '1 second')`,
+    [digest(token), previous ? digest(previous) : "", userId, maxAge]
   );
   jar.set(COOKIE, token, { httpOnly: true, sameSite: "lax", path: "/",
-    secure: process.env.NODE_ENV === "production", maxAge: 7 * 24 * 60 * 60 });
+    secure: process.env.NODE_ENV === "production", maxAge });
 }
 
 export async function endSession() {
