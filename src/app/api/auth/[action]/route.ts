@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { hash, compare } from "bcryptjs";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -40,6 +41,30 @@ export async function POST(request: Request, { params }: Context) {
       await endSession();
       return NextResponse.json({ success: true });
     }
+    if (action === "demo") {
+      const current = await currentProfile();
+      if (current) return NextResponse.json({ profile: current });
+
+      const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+      if (!(await allowAttempt("demo-ip", ip, 15))) {
+        return error("Too many demo requests. Try again in 15 minutes.", 429);
+      }
+
+      // Demo profiles are private to each visitor and have no usable password.
+      const { rows: [demo] } = await db().query<Account>(
+        `WITH expired AS (
+           DELETE FROM profiles
+           WHERE password_hash = '!' AND right(email, 13) = '@demo.invalid'
+             AND created_at <= now() - interval '2 hours'
+         )
+         INSERT INTO profiles (email, password_hash, first_name, last_name, full_name, profile_details)
+         VALUES ($1, '!', 'Demo', 'Student', 'Demo Student', $2)
+         RETURNING ${profileColumns}`,
+        [`${randomUUID()}@demo.invalid`, { location: "Dubai", school: "Sample School", grades: "Year 12", gpa: "3.8", targetMajor: "Computer Science" }]
+      );
+      await startSession(demo.id!, 2 * 60 * 60);
+      return NextResponse.json({ profile: publicProfile(demo) }, { status: 201 });
+    }
     if (action !== "signup" && action !== "login") return error("Not found.", 404);
 
     const body = await request.json().catch(() => null);
@@ -48,6 +73,9 @@ export async function POST(request: Request, { params }: Context) {
     const signup = action === "signup" ? registration.safeParse(body) : null;
     if (signup && !signup.success) return error("Enter your name and a password of at least 8 characters.", 400);
     const { email, password } = login.data;
+    if (email.endsWith("@demo.invalid")) {
+      return error("Use a real email address or select the sample login button.", 400);
+    }
     const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
     if (!(await allowAttempt(action + "-ip", ip, action === "signup" ? 15 : 60)) ||
         !(await allowAttempt(action + "-email", email, 12))) {
