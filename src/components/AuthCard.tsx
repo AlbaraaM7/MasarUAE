@@ -46,6 +46,41 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
   const [showSignupPassword, setShowSignupPassword] = useState(false);
   const [signupSubmitting, setSignupSubmitting] = useState(false);
 
+  const [demoSubmitting, setDemoSubmitting] = useState(false);
+  const authSubmitting = demoSubmitting || signupSubmitting || loginSubmitting;
+
+  const handleDemoLogin = async () => {
+    setDemoSubmitting(true);
+    try {
+      const { profile } = await authRequest("/api/auth/demo", "POST");
+      cacheAccount(profile);
+      router.push("/dashboard");
+    } catch (error) {
+      showToast({
+        title: "Sample login failed",
+        description: error instanceof Error ? error.message : "Try again.",
+        fuseColor: "#ef4444",
+        duration: 4500,
+      });
+    } finally {
+      setDemoSubmitting(false);
+    }
+  };
+
+  const demoButton = (
+    <div className="space-y-1.5 text-center">
+      <button
+        type="button"
+        onClick={handleDemoLogin}
+        disabled={authSubmitting}
+        className="w-full rounded-2xl border border-zinc-200 px-4 py-2.5 text-sm font-semibold text-zinc-800 hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-100 dark:hover:bg-zinc-800"
+      >
+        {demoSubmitting ? "Opening demo…" : "Use sample login"}
+      </button>
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">Explore with sample data for up to 2 hours.</p>
+    </div>
+  );
+
   const handleToggleMode = (signUp: boolean) => {
     setIsSignUp(signUp);
     if (typeof window !== "undefined") {
@@ -56,6 +91,7 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
 
   const submit = async (event: React.FormEvent, signup: boolean) => {
     event.preventDefault();
+    if (authSubmitting) return;
     const setSubmitting = signup ? setSignupSubmitting : setLoginSubmitting;
     setSubmitting(true);
     try {
@@ -124,7 +160,7 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
             onClick={() => handleToggleMode(false)}
             className={`text-xs sm:text-sm font-black transition-all cursor-pointer ${
               !isSignUp 
-                ? "text-blue-600 dark:text-emerald-400 scale-105" 
+                ? "text-emerald-700 dark:text-emerald-400 scale-105"
                 : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
             }`}
           >
@@ -140,7 +176,7 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
             speed={55}
             stretch={40}
             trackColor="#27272a"
-            trackOnColor="#2563eb"
+            trackOnColor="#10b981"
             thumbColor="#9ca3af"
             thumbOnColor="#ffffff"
             ariaLabel="Toggle between Log In and Sign Up"
@@ -151,7 +187,7 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
             onClick={() => handleToggleMode(true)}
             className={`text-xs sm:text-sm font-black transition-all cursor-pointer ${
               isSignUp 
-                ? "text-blue-600 dark:text-emerald-400 scale-105" 
+                ? "text-emerald-700 dark:text-emerald-400 scale-105"
                 : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
             }`}
           >
@@ -169,8 +205,8 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
           transition={{ type: "spring", stiffness: 220, damping: 26 }}
           className={`lg:col-span-5 lg:order-1 relative p-8 sm:p-10 flex flex-col justify-between text-white overflow-hidden transition-all duration-500 ${
             isSignUp 
-              ? "bg-gradient-to-br from-blue-600 via-blue-700 to-emerald-600 dark:from-blue-700 dark:via-zinc-900 dark:to-emerald-900" 
-              : "bg-gradient-to-br from-blue-700 via-zinc-900 to-emerald-900 dark:from-zinc-900 dark:via-black dark:to-emerald-950"
+              ? "bg-gradient-to-br from-blue-700 via-zinc-900 to-emerald-900"
+              : "bg-gradient-to-br from-zinc-900 via-black to-emerald-950"
           }`}
         >
           {/* Subtle Ambient Shimmer Over Artwork Column */}
@@ -347,7 +383,7 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
                         placeholder="e.g. Rashid"
                         value={signupFirstName}
                         onChange={(e) => setSignupFirstName(e.target.value)}
-                        className="w-full rounded-2xl bg-zinc-50 dark:bg-zinc-900/80 border border-zinc-200/80 dark:border-white/10 px-4 py-3 text-xs sm:text-sm text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-hidden focus:border-blue-600 dark:focus:border-emerald-400 transition-colors"
+                        className="w-full rounded-2xl bg-zinc-50 dark:bg-zinc-900/80 border border-zinc-200/80 dark:border-white/10 px-4 py-3 text-xs sm:text-sm text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-hidden focus:border-emerald-600 dark:focus:border-emerald-400 transition-colors"
                       />
                     </div>
                     <div>
@@ -360,7 +396,7 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
                         placeholder="e.g. Al-Nuaimi"
                         value={signupLastName}
                         onChange={(e) => setSignupLastName(e.target.value)}
-                        className="w-full rounded-2xl bg-zinc-50 dark:bg-zinc-900/80 border border-zinc-200/80 dark:border-white/10 px-4 py-3 text-xs sm:text-sm text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-hidden focus:border-blue-600 dark:focus:border-emerald-400 transition-colors"
+                        className="w-full rounded-2xl bg-zinc-50 dark:bg-zinc-900/80 border border-zinc-200/80 dark:border-white/10 px-4 py-3 text-xs sm:text-sm text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-hidden focus:border-emerald-600 dark:focus:border-emerald-400 transition-colors"
                       />
                     </div>
                   </div>
@@ -376,7 +412,7 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
                       placeholder="student@school.ae"
                       value={signupEmail}
                       onChange={(e) => setSignupEmail(e.target.value)}
-                      className="w-full rounded-2xl bg-zinc-50 dark:bg-zinc-900/80 border border-zinc-200/80 dark:border-white/10 px-4 py-3 text-xs sm:text-sm text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-hidden focus:border-blue-600 dark:focus:border-emerald-400 transition-colors"
+                      className="w-full rounded-2xl bg-zinc-50 dark:bg-zinc-900/80 border border-zinc-200/80 dark:border-white/10 px-4 py-3 text-xs sm:text-sm text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-hidden focus:border-emerald-600 dark:focus:border-emerald-400 transition-colors"
                     />
                   </div>
 
@@ -392,7 +428,7 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
                         placeholder="••••••••••••"
                         value={signupPassword}
                         onChange={(e) => setSignupPassword(e.target.value)}
-                        className="w-full rounded-2xl bg-zinc-50 dark:bg-zinc-900/80 border border-zinc-200/80 dark:border-white/10 px-4 py-3 pr-10 text-xs sm:text-sm text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-hidden focus:border-blue-600 dark:focus:border-emerald-400 transition-colors"
+                        className="w-full rounded-2xl bg-zinc-50 dark:bg-zinc-900/80 border border-zinc-200/80 dark:border-white/10 px-4 py-3 pr-10 text-xs sm:text-sm text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-hidden focus:border-emerald-600 dark:focus:border-emerald-400 transition-colors"
                       />
                       <button
                         type="button"
@@ -412,13 +448,15 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
                   <div className="pt-2">
                     <button
                       type="submit"
-                      disabled={signupSubmitting}
-                      className="w-full flex items-center justify-center space-x-2 py-3 px-6 rounded-2xl text-xs sm:text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-zinc-950 shadow-md hover:scale-[1.01] active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+                      disabled={authSubmitting}
+                      className="w-full flex items-center justify-center space-x-2 py-3 px-6 rounded-2xl text-xs sm:text-sm font-bold text-zinc-950 bg-emerald-500 hover:bg-emerald-400 shadow-md hover:scale-[1.01] active:scale-95 transition-all cursor-pointer disabled:opacity-50"
                     >
                       <span>{signupSubmitting ? "Creating Account..." : "Create Account"}</span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
                   </div>
+
+                  {demoButton}
 
                   {/* Switch to Login Link */}
                   <div className="text-center pt-1">
@@ -427,7 +465,7 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
                       <button
                         type="button"
                         onClick={() => handleToggleMode(false)}
-                        className="font-bold text-blue-600 dark:text-emerald-400 hover:underline transition-colors cursor-pointer"
+                        className="font-bold text-emerald-700 dark:text-emerald-400 hover:underline transition-colors cursor-pointer"
                       >
                         Log in
                       </button>
@@ -479,7 +517,7 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
                       placeholder="student@school.ae"
                       value={loginEmail}
                       onChange={(e) => setLoginEmail(e.target.value)}
-                      className="w-full rounded-2xl bg-zinc-50 dark:bg-zinc-900/80 border border-zinc-200/80 dark:border-white/10 px-4 py-3 text-xs sm:text-sm text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-hidden focus:border-blue-600 dark:focus:border-emerald-400 transition-colors"
+                      className="w-full rounded-2xl bg-zinc-50 dark:bg-zinc-900/80 border border-zinc-200/80 dark:border-white/10 px-4 py-3 text-xs sm:text-sm text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-hidden focus:border-emerald-600 dark:focus:border-emerald-400 transition-colors"
                     />
                   </div>
 
@@ -498,7 +536,7 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
                         placeholder="••••••••••••"
                         value={loginPassword}
                         onChange={(e) => setLoginPassword(e.target.value)}
-                        className="w-full rounded-2xl bg-zinc-50 dark:bg-zinc-900/80 border border-zinc-200/80 dark:border-white/10 px-4 py-3 pr-10 text-xs sm:text-sm text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-hidden focus:border-blue-600 dark:focus:border-emerald-400 transition-colors"
+                        className="w-full rounded-2xl bg-zinc-50 dark:bg-zinc-900/80 border border-zinc-200/80 dark:border-white/10 px-4 py-3 pr-10 text-xs sm:text-sm text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-hidden focus:border-emerald-600 dark:focus:border-emerald-400 transition-colors"
                       />
                       <button
                         type="button"
@@ -515,13 +553,15 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
                   <div className="pt-2">
                     <button
                       type="submit"
-                      disabled={loginSubmitting}
+                      disabled={authSubmitting}
                       className="w-full flex items-center justify-center space-x-2 py-3 px-6 rounded-2xl text-xs sm:text-sm font-bold text-white bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-100 shadow-md hover:scale-[1.01] active:scale-95 transition-all cursor-pointer disabled:opacity-50"
                     >
                       <span>{loginSubmitting ? "Authenticating..." : "Log In"}</span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
                   </div>
+
+                  {demoButton}
 
                   {/* Switch to Signup Link */}
                   <div className="text-center pt-1">
@@ -530,7 +570,7 @@ export default function AuthCard({ initialMode = "login" }: AuthCardProps) {
                       <button
                         type="button"
                         onClick={() => handleToggleMode(true)}
-                        className="font-bold text-blue-600 dark:text-emerald-400 hover:underline transition-colors cursor-pointer"
+                        className="font-bold text-emerald-700 dark:text-emerald-400 hover:underline transition-colors cursor-pointer"
                       >
                         Create Account!
                       </button>
